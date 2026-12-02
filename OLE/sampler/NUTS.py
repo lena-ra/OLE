@@ -305,6 +305,13 @@ class NUTSSampler(Sampler):
         # we search a reasonable epsilon (step size)
         self.info("Searching for a reasonable step sizes")
 
+        # Keep the undecorated methods of the functions that are re-jitted after every
+        # emulator update. Re-jitting the already jitted function instead nests one more
+        # jax.jit layer per update, and since the emulator update clears the jax caches,
+        # the compile time of the nested stack doubles with every layer.
+        self._rejit_functions = {name: getattr(self, name) for name in
+                                 ('_init_build_tree', '_update_build_tree', '_init_iteration', '_draw_theta')}
+
         # If we are not in debug mode, we jit the functions
         if not self.debug_mode:
             self._leapfrog = jax.jit(self._leapfrog)
@@ -471,10 +478,10 @@ class NUTSSampler(Sampler):
                                 self.logp_sample = self.sample_emulate_total_logposterior_from_normalized_parameters                  # this samples N realizations from the emulator to estimate the uncertainty
                             
                             # self._leapfrog = jax.jit(self._leapfrog)
-                            self._init_build_tree = jax.jit(self._init_build_tree)
-                            self._update_build_tree = jax.jit(self._update_build_tree)
-                            self._init_iteration = jax.jit(self._init_iteration)
-                            self._draw_theta = jax.jit(self._draw_theta)
+                            # Re-jit from the undecorated methods so there is always a single jit layer.
+                            if not self.debug_mode:
+                                for name, function in self._rejit_functions.items():
+                                    setattr(self, name, jax.jit(function))
                     else:
                         
                         # if self.emulator.hyperparameters['test_noise_levels_counter'] > 0 and self.emulator.hyperparameters['white_noise_ratio'] != 0.:
