@@ -503,12 +503,16 @@ class Sampler(BaseClass):
             lower_bound = np.array([_[0] for _ in bounds])
             upper_bound = np.array([_[1] for _ in bounds])
 
-            normalized_bounds = np.vstack([self.transform_parameters_into_normalized_eigenspace(lower_bound),
-                                           self.transform_parameters_into_normalized_eigenspace(upper_bound)])
-            # put the bounds in the right order\
-            bounds = []
-            for i in range(len(normalized_bounds[0])):
-                bounds.append((normalized_bounds[0,i], normalized_bounds[1,i]))
+            # The normalization x' = L^-1 (x - mu) mixes parameters when the covmat
+            # has correlations, so transforming the two corners of the prior box
+            # separately does not give per-axis bounds (some can come out with
+            # lower > upper). Use the axis-aligned bounding box of the transformed
+            # prior box instead: center +/- |L^-1| @ half-width. It is a superset of
+            # the prior region; points outside the prior are penalized by the logprior.
+            center = np.asarray(self.transform_parameters_into_normalized_eigenspace((lower_bound + upper_bound) / 2.0))
+            half_width = np.abs(np.asarray(self.covmat_chol_inv)) @ ((upper_bound - lower_bound) / 2.0)
+
+            bounds = [(float(c - h), float(c + h)) for c, h in zip(center, half_width)]
 
             return bounds
         else:
